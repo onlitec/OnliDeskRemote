@@ -1,7 +1,7 @@
-# ================================================================
+﻿# ================================================================
 #  OnliDesk — Script PowerShell de Instalação e Configuração
 #  Branding: OnliDesk by Onlitec
-#  Servidor: 100.72.185.126 (VPN Tailscale — servidor Brasil)
+#  Servidor: id.remote.onlitec.com.br (hbbs/hbbr) + https://remote.onlitec.com.br (API)
 #  Autor:    Onlitec DevOps Team
 # ================================================================
 #
@@ -13,34 +13,36 @@
 # Para uso em GPO/RMM (completamente silencioso):
 #   powershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -File instalar-onlidesk.ps1 -Silent
 #
-# COM VARIÁVEIS DE AMBIENTE (recomendado para CI/CD):
-#   $env:ONLIDESK_SERVER = "100.72.185.126"
-#   $env:ONLIDESK_KEY    = "your-key-here"
+# COM PARÂMETROS OU VARIÁVEIS DE AMBIENTE (recomendado para CI/CD):
+#   $env:ONLIDESK_SERVER = "id.remote.onlitec.com.br"
+#   $env:ONLIDESK_API    = "https://remote.onlitec.com.br"
+#   $env:ONLIDESK_KEY    = "NF4T3qG1YY+Z9bHLEdPyTVreq8MZJnCiiWdeWWwrTYs="
 #   .\instalar-onlidesk.ps1
 #
 # ================================================================
 
 param (
-    [switch]$Silent
+    [switch]$Silent,
+    [string]$Server,
+    [string]$Key,
+    [string]$ApiServer,
+    [string]$DownloadUrl
 )
 
 # ── Configurações do Servidor OnliDesk ──────────────────────────
-# PRIORIDADE: variáveis de ambiente > parâmetros > defaults
-$SERVIDOR = if ($env:ONLIDESK_SERVER) { $env:ONLIDESK_SERVER } else { "100.72.185.126" }
-$CHAVE    = if ($env:ONLIDESK_KEY)    { $env:ONLIDESK_KEY }    else { "" }
+# PRIORIDADE: parâmetros > variáveis de ambiente > defaults
+$SERVIDOR = if ($Server) { $Server } elseif ($env:ONLIDESK_SERVER) { $env:ONLIDESK_SERVER } else { "id.remote.onlitec.com.br" }
+$API_URL  = if ($ApiServer) { $ApiServer } elseif ($env:ONLIDESK_API) { $env:ONLIDESK_API } else { "https://remote.onlitec.com.br" }
+$CHAVE    = if ($Key) { $Key } elseif ($env:ONLIDESK_KEY) { $env:ONLIDESK_KEY } else { "NF4T3qG1YY+Z9bHLEdPyTVreq8MZJnCiiWdeWWwrTYs=" }
 $VERSAO   = if ($env:ONLIDESK_VERSION) { $env:ONLIDESK_VERSION } else { "latest" }
 
-# ── URL do instalador (fork OnliDesk) ──────────────────────────
-# ATENÇÃO: publique releases no repositório onlidesk/onlidesk
-# e atualize esta URL para apontar para o seu release.
-# Formato: https://github.com/<owner>/<repo>/releases/latest/download/<asset>
-$DOWNLOAD_URL = if ($env:ONLIDESK_DOWNLOAD_URL) {
+# ── URL do instalador (repositório oficial onlitec/OnliDeskRemote) ──
+$DOWNLOAD_URL = if ($DownloadUrl) {
+    $DownloadUrl
+} elseif ($env:ONLIDESK_DOWNLOAD_URL) {
     $env:ONLIDESK_DOWNLOAD_URL
 } else {
-    # Fallback: releases do fork onlidesk
-    # Substitua pelo URL real do seu asset de release:
-    #   https://github.com/onlidesk/onlidesk/releases/latest/download/OnliDesk-Setup.exe
-    $apiUrl = "https://api.github.com/repos/onlidesk/onlidesk/releases/latest"
+    $apiUrl = "https://api.github.com/repos/onlitec/OnliDeskRemote/releases/latest"
     try {
         $release = Invoke-RestMethod -Uri $apiUrl -Headers @{"User-Agent" = "OnliDesk-Installer"} -TimeoutSec 15
         $asset = $release.assets | Where-Object { $_.name -match "Setup\.exe$|\.exe$" -and $_.name -notmatch "arm|debug|portable" } | Select-Object -First 1
@@ -129,6 +131,7 @@ $configContent = @"
 [options]
 custom-rendezvous-server = '$SERVIDOR'
 relay-server = '$SERVIDOR'
+api-server = '$API_URL'
 key = '$CHAVE'
 approve-mode = 'both'
 direct-server = 'N'

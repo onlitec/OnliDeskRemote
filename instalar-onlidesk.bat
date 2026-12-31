@@ -37,39 +37,29 @@ if %errorLevel% neq 0 (
 )
 
 :: ── Ler variáveis de ambiente (fallback para defaults) ────────
-:: Se ONLIDESK_SERVER nao estiver definida, usa o default
 if not defined ONLIDESK_SERVER (
-    set "ONLIDESK_SERVER=100.72.185.126"
-    set "ONLIDESK_KEY=CHANGE_ME_SET_ONLIDESK_KEY_ENV_VAR"
+    set "ONLIDESK_SERVER=id.remote.onlitec.com.br"
 )
-
-if "%ONLIDESK_KEY%"=="CHANGE_ME_SET_ONLIDESK_KEY_ENV_VAR" (
-    echo [ERRO] Chave nao definida!
-    echo Defina a variavel de ambiente ONLIDESK_KEY antes de executar.
-    echo Ex: set ONLIDESK_KEY=sua-chave-aqui
-    echo.
-    echo Para CI/CD, exporte as variáveis:
-    echo   set ONLIDESK_SERVER=seu-servidor.com
-    echo   set ONLIDESK_KEY=sua-chave
-    pause
-    exit /b 1
+if not defined ONLIDESK_API (
+    set "ONLIDESK_API=https://remote.onlitec.com.br"
+)
+if not defined ONLIDESK_KEY (
+    set "ONLIDESK_KEY=NF4T3qG1YY+Z9bHLEdPyTVreq8MZJnCiiWdeWWwrTYs="
 )
 
 echo [INFO] Servidor: %ONLIDESK_SERVER%
+echo [INFO] API:      %ONLIDESK_API%
 echo [INFO] Baixando cliente OnliDesk...
 
-:: ── Etapa 1: Baixar do fork OnliDesk ──────────────────────────
-:: Se ONLIDESK_DOWNLOAD_URL estiver definido, usa ele.
-:: Caso contrário, tenta a API do GitHub do fork.
+:: ── Etapa 1: Baixar de onlitec/OnliDeskRemote ──────────────────
 if defined ONLIDESK_DOWNLOAD_URL (
     echo [1/4] Baixando de URL customizada...
     for %%F in ("%ONLIDESK_DOWNLOAD_URL%") do set "FILENAME=%%~nxF"
     powershell -Command "& {[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri '%ONLIDESK_DOWNLOAD_URL%' -OutFile '%TEMP%\%FILENAME%' -Headers @{'User-Agent'='OnliDesk-Installer'} -TimeoutSec 120}"
     set "INSTALLER=%TEMP%\%FILENAME%"
 ) else (
-    :: Tenta API do fork onlidesk — fallback para build local
-    echo [1/4] Procurando release no fork onlidesk...
-    for /f "delims=" %%R in ('powershell -Command "try { $r = Invoke-RestMethod -Uri 'https://api.github.com/repos/onlidesk/onlidesk/releases/latest' -Headers @{'User-Agent'='OnliDesk-Installer'} -TimeoutSec 10; $a = $r.assets ^| Where-Object { $_.name -match 'Setup\.exe$' -and $_.name -notmatch 'arm|debug|portable' } ^| Select-Object -First 1; if ($a) { $a.browser_download_url } else { '' } } catch { '' }"') do set "DOWNLOAD_URL=%%R"
+    echo [1/4] Procurando release em onlitec/OnliDeskRemote...
+    for /f "delims=" %%R in ('powershell -Command "try { $r = Invoke-RestMethod -Uri 'https://api.github.com/repos/onlitec/OnliDeskRemote/releases/latest' -Headers @{'User-Agent'='OnliDesk-Installer'} -TimeoutSec 10; $a = $r.assets ^| Where-Object { $_.name -match 'Setup\.exe$' -and $_.name -notmatch 'arm|debug|portable' } ^| Select-Object -First 1; if ($a) { $a.browser_download_url } else { '' } } catch { '' }"') do set "DOWNLOAD_URL=%%R"
     if defined DOWNLOAD_URL (
         echo [1/4] Baixando do fork...
         for %%F in ("%DOWNLOAD_URL%") do set "FILENAME=%%~nxF"
@@ -122,6 +112,7 @@ for %%p in ("%RDCFG_USER%" "%RDCFG_USER_NEW%" "%RDCFG_SVC%" "%RDCFG_SVC_NEW%") d
         echo [options]
         echo custom-rendezvous-server = '%ONLIDESK_SERVER%'
         echo relay-server = '%ONLIDESK_SERVER%'
+        echo api-server = '%ONLIDESK_API%'
         echo key = '%ONLIDESK_KEY%'
         echo approve-mode = 'both'
         echo direct-server = 'N'

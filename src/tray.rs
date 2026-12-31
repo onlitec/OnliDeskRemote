@@ -27,35 +27,52 @@ fn watch_admin_password_hash() -> String {
     String::new()
 }
 
-/// Verifica a senha contra o hash sha256$salt$hash armazenado.
-/// Se stored_hash for vazio (config inicial recém criada pelo instalador), aceita "admin123".
+/// Comparação em tempo constante para evitar vazamento por timing.
+#[cfg(windows)]
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// Verifica a senha contra o hash `sha256$salt$hash` armazenado.
+/// Rejeita hashes vazios ou malformados (fail-closed, sem senha padrão hardcoded).
 #[cfg(windows)]
 fn verify_watch_admin_password(password: &str, stored: &str) -> bool {
-    if stored.is_empty() {
-        // Primeiro acesso (hash ainda não configurado): aceita a senha inicial padrão "admin123"
-        return password == "admin123";
+    if stored.is_empty() || password.is_empty() {
+        return false;
     }
     let parts: Vec<&str> = stored.split('$').collect();
     if parts.len() == 3 && parts[0] == "sha256" {
-        // decode hex salt
         let salt_hex = parts[1];
-        let bytes: Vec<u8> = salt_hex.as_bytes().chunks(2).filter_map(|c| {
-            let hi = (c[0] as char).to_digit(16)? as u8;
-            let lo = (c[1] as char).to_digit(16)? as u8;
-            Some((hi << 4) | lo)
-        }).collect();
+        if salt_hex.len() % 2 != 0 {
+            return false;
+        }
+        let mut bytes = Vec::with_capacity(salt_hex.len() / 2);
+        for c in salt_hex.as_bytes().chunks(2) {
+            let Some(hi) = (c[0] as char).to_digit(16) else {
+                return false;
+            };
+            let Some(lo) = (c[1] as char).to_digit(16) else {
+                return false;
+            };
+            bytes.push(((hi << 4) | lo) as u8);
+        }
 
         use sha2::{Digest, Sha256};
         let mut hasher = Sha256::new();
         hasher.update(&bytes);
         hasher.update(password.as_bytes());
         let digest = hasher.finalize();
-        // encode digest as hex and compare
         let digest_hex: String = digest.iter().map(|b| format!("{:02x}", b)).collect();
-        return digest_hex == parts[2];
+        return constant_time_eq(digest_hex.as_bytes(), parts[2].as_bytes());
     }
-    // compatibilidade: senha em texto plano
-    stored == password
+    false
 }
 
 /// Exibe um diálogo Win32 nativo pedindo a senha do administrador.
@@ -156,6 +173,29 @@ fn authorize_stop_service() -> bool {
     }
 
     let stored_hash = watch_admin_password_hash();
+    if stored_hash.is_empty() {
+        log::warn!("Tray: stop-service bloqueado — admin_password_hash não configurado.");
+        use std::ffi::OsStr;
+        use std::iter::once;
+        use std::os::windows::ffi::OsStrExt;
+        let msg: Vec<u16> = OsStr::new("Senha de administrador ainda não configurada no painel OnliDeskWhatch. Configure uma senha no painel antes de parar o serviço.")
+            .encode_wide()
+            .chain(once(0))
+            .collect();
+        let title: Vec<u16> = OsStr::new("OnliDesk — Ação bloqueada")
+            .encode_wide()
+            .chain(once(0))
+            .collect();
+        unsafe {
+            winapi::um::winuser::MessageBoxW(
+                std::ptr::null_mut(),
+                msg.as_ptr(),
+                title.as_ptr(),
+                winapi::um::winuser::MB_ICONWARNING | winapi::um::winuser::MB_OK,
+            );
+        }
+        return false;
+    }
 
     let password = match prompt_admin_password(
         "OnliDesk — Senha do Administrador (painel OnliDeskWhatch)",
