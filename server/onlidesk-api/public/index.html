@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OnliDesk Remote — Painel Multi-Tenant</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Login View -->
+  <div id="login-view" class="login-wrap">
+    <div class="login-card">
+      <div class="brand-row">
+        <div class="brand-logo">OD</div>
+        <div>
+          <h1>OnliDesk Remote</h1>
+          <p class="muted">Console de Gestão Multi-Tenant · Onlitec</p>
+        </div>
+      </div>
+      <form id="login-form">
+        <label>Usuário
+          <input type="text" id="login-user" autocomplete="username" required placeholder="admin" />
+        </label>
+        <label>Senha
+          <input type="password" id="login-pass" autocomplete="current-password" required placeholder="••••••••" />
+        </label>
+        <div id="login-error" class="alert-error hidden"></div>
+        <button type="submit" class="btn-primary full">Entrar no Painel</button>
+      </form>
+      <p class="login-foot">Servidor ID: <code>id.remote.onlitec.com.br</code> · API TLS via Cloudflare</p>
+    </div>
+  </div>
+
+  <!-- App Shell -->
+  <div id="app-view" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="brand-row small">
+        <div class="brand-logo">OD</div>
+        <div>
+          <strong>OnliDesk</strong>
+          <div class="muted xs" id="sidebar-tenant">Onlitec</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-tab="dashboard">Dashboard</button>
+        <button class="nav-item" data-tab="devices">Dispositivos &amp; Aliases</button>
+        <button class="nav-item" data-tab="tenants">Empresas (Tenants)</button>
+        <button class="nav-item" data-tab="users">Usuários &amp; RBAC</button>
+        <button class="nav-item" data-tab="audits">Auditoria</button>
+        <button class="nav-item" data-tab="installer">Instalador White-Label</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-pill">
+          <div id="user-name-label">—</div>
+          <div class="muted xs" id="user-role-label">—</div>
+        </div>
+        <button id="btn-logout" class="btn-ghost full">Sair</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <h2 id="page-title">Dashboard</h2>
+        <div class="topbar-actions">
+          <span class="status-dot"></span>
+          <span class="muted sm">remote.onlitec.com.br</span>
+          <button id="btn-refresh" class="btn-secondary">Atualizar</button>
+        </div>
+      </header>
+
+      <!-- Dashboard Tab -->
+      <section id="tab-dashboard" class="tab-panel">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Dispositivos Online</div>
+            <div class="kpi-value accent" id="kpi-online">0</div>
+            <div class="muted xs" id="kpi-total">de 0 registrados</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Empresas (Tenants)</div>
+            <div class="kpi-value" id="kpi-tenants">0</div>
+            <div class="muted xs">Isolamento multi-tenant</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Usuários / Técnicos</div>
+            <div class="kpi-value" id="kpi-users">0</div>
+            <div class="muted xs">Contas ativas</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Eventos de Auditoria</div>
+            <div class="kpi-value" id="kpi-audits">0</div>
+            <div class="muted xs">Conexões registradas</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Configuração do Servidor OnliDesk (Rendezvous / Relay / API)</h3>
+          <div class="kv-grid">
+            <div><span class="muted">ID Server (hbbs):</span> <code id="srv-id">—</code></div>
+            <div><span class="muted">Relay Server (hbbr):</span> <code id="srv-relay">—</code></div>
+            <div><span class="muted">API Server (TLS):</span> <code id="srv-api">—</code></div>
+            <div><span class="muted">WebSocket ID/Relay:</span> <code id="srv-ws">—</code></div>
+            <div class="span-2">
+              <span class="muted">Chave Pública Ed25519 (obrigatória <code>-k _</code>):</span>
+              <div class="copy-row">
+                <code id="srv-key">—</code>
+                <button class="btn-secondary sm" id="btn-copy-key">Copiar Chave</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Devices Tab -->
+      <section id="tab-devices" class="tab-panel hidden">
+        <div class="card">
+          <div class="card-head">
+            <h3>Dispositivos Registrados (Sync automático com hbbs)</h3>
+            <input type="search" id="device-search" placeholder="Filtrar por ID, alias, hostname ou empresa..." />
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Status</th>
+                  <th>ID Remoto</th>
+                  <th>Alias</th>
+                  <th>Hostname / Usuário</th>
+                  <th>SO</th>
+                  <th>Empresa (Tenant)</th>
+                  <th>Última Atividade</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="devices-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tenants Tab -->
+      <section id="tab-tenants" class="tab-panel hidden">
+        <div class="card" id="new-tenant-card">
+          <h3>Nova Empresa (Tenant)</h3>
+          <form id="tenant-form" class="inline-form">
+            <input type="text" id="t-code" placeholder="Código (ex: cliente-acme)" required />
+            <input type="text" id="t-name" placeholder="Nome da Empresa" required />
+            <input type="text" id="t-alias" placeholder="Domínio Alias (ex: acme)" />
+            <label class="checkbox-inline"><input type="checkbox" id="t-watch" /> Habilitar OnliDeskWatch</label>
+            <button type="submit" class="btn-primary">Criar Tenant</button>
+          </form>
+        </div>
+        <div class="card">
+          <h3>Empresas Cadastradas</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th>Nome</th>
+                  <th>Domínio Alias</th>
+                  <th>Dispositivos</th>
+                  <th>Usuários</th>
+                  <th>Watch</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="tenants-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Users Tab -->
+      <section id="tab-users" class="tab-panel hidden">
+        <div class="card">
+          <h3>Novo Usuário / Técnico</h3>
+          <form id="user-form" class="inline-form">
+            <select id="u-tenant"></select>
+            <input type="text" id="u-username" placeholder="Usuário (login)" required />
+            <input type="text" id="u-display" placeholder="Nome completo" />
+            <input type="email" id="u-email" placeholder="E-mail" />
+            <input type="password" id="u-pass" placeholder="Senha (mín. 8 chars)" required minlength="8" />
+            <select id="u-role">
+              <option value="technician">Técnico</option>
+              <option value="tenant_admin">Admin da Empresa</option>
+              <option value="superadmin">SuperAdmin</option>
+            </select>
+            <button type="submit" class="btn-primary">Criar Usuário</button>
+          </form>
+        </div>
+        <div class="card">
+          <h3>Usuários</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Usuário</th>
+                  <th>Nome</th>
+                  <th>E-mail</th>
+                  <th>Empresa</th>
+                  <th>Perfil</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="users-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Audits Tab -->
+      <section id="tab-audits" class="tab-panel hidden">
+        <div class="card">
+          <h3>Auditoria de Conexões Remotas</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Data/Hora (UTC)</th>
+                  <th>Dispositivo Alvo</th>
+                  <th>Origem</th>
+                  <th>Ação</th>
+                  <th>IP</th>
+                </tr>
+              </thead>
+              <tbody id="audits-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Installer Generator Tab -->
+      <section id="tab-installer" class="tab-panel hidden">
+        <div class="card">
+          <h3>Gerador de Configuração &amp; Instalador por Empresa</h3>
+          <div class="inline-form">
+            <select id="inst-tenant"></select>
+            <button id="btn-gen-installer" class="btn-primary">Gerar Script &amp; Config</button>
+          </div>
+          <div id="installer-output" class="hidden" style="margin-top: 1rem;">
+            <div class="field-block">
+              <div class="card-head">
+                <h4>Comando PowerShell (Executar como Administrador no Windows)</h4>
+                <button class="btn-secondary sm" id="btn-copy-ps">Copiar PowerShell</button>
+              </div>
+              <pre id="inst-ps"></pre>
+            </div>
+            <div class="field-block">
+              <div class="card-head">
+                <h4>Arquivo <code>OnliDesk2.toml</code> (Linux / Windows / GPO)</h4>
+                <button class="btn-secondary sm" id="btn-copy-toml">Copiar TOML</button>
+              </div>
+              <pre id="inst-toml"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal editar dispositivo -->
+  <div id="device-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3>Editar Dispositivo <code id="md-id"></code></h3>
+      <form id="device-edit-form">
+        <input type="hidden" id="md-id-input" />
+        <label>Alias (estilo AnyDesk, ex.: caixa01@onlitec)
+          <input type="text" id="md-alias" placeholder="pc-financeiro@onlitec" />
+        </label>
+        <label>Hostname
+          <input type="text" id="md-hostname" />
+        </label>
+        <label>Empresa (Tenant)
+          <select id="md-tenant"></select>
+        </label>
+        <label>Observação
+          <input type="text" id="md-note" />
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="md-cancel" class="btn-ghost">Cancelar</button>
+          <button type="submit" class="btn-primary">Salvar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
