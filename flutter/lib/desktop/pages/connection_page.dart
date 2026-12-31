@@ -10,6 +10,7 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
+import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher_string.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
@@ -41,7 +42,7 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
   double? get height => bind.isIncomingOnly() ? null : em * 3;
 
   void onUsePublicServerGuide() {
-    const url = "https://onlidesk.com/pricing";
+    const url = "https://remote.onlitec.com.br";
     canLaunchUrlString(url).then((can) {
       if (can) {
         launchUrlString(url);
@@ -325,13 +326,52 @@ class _ConnectionPageState extends State<ConnectionPage>
     );
   }
 
+  /// Resolves an OnliDesk AnyDesk-style alias (e.g. `caixa01@onlitec`) into a peer ID.
+  /// Checks cached address book peers first, then queries `/api/resolve/:alias`.
+  Future<String> _resolveAliasIfNeeded(String rawInput) async {
+    final trimmed = rawInput.trim();
+    if (trimmed.isEmpty) return trimmed;
+    // Plain numeric IDs or direct `id@server?key=...` URIs connect as-is.
+    if (int.tryParse(trimmed) != null || trimmed.contains('?')) {
+      return trimmed;
+    }
+
+    final lower = trimmed.toLowerCase();
+    for (final p in _allPeersLoader.peers) {
+      if (p.alias.isNotEmpty && p.alias.toLowerCase() == lower) {
+        return p.id;
+      }
+    }
+
+    try {
+      final api = (await bind.mainGetApiServer()).trim();
+      if (api.isNotEmpty) {
+        final uri = Uri.parse('$api/api/resolve/${Uri.encodeComponent(trimmed)}');
+        final resp = await http
+            .get(uri, headers: getHttpHeaders())
+            .timeout(const Duration(seconds: 4));
+        if (resp.statusCode == 200) {
+          final body = jsonDecode(resp.body);
+          if (body is Map<String, dynamic> && body['id'] != null) {
+            final resolved = body['id'].toString().trim();
+            if (resolved.isNotEmpty) return resolved;
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('OnliDesk alias resolve skipped: $e');
+    }
+    return trimmed;
+  }
+
   /// Callback for the connect button.
-  /// Connects to the selected peer.
-  void onConnect(
+  /// Connects to the selected peer (supporting both ID and AnyDesk-style Alias).
+  Future<void> onConnect(
       {bool isFileTransfer = false,
       bool isViewCamera = false,
-      bool isTerminal = false}) {
-    var id = _idController.id;
+      bool isTerminal = false}) async {
+    final id = await _resolveAliasIfNeeded(_idController.id);
+    if (!mounted) return;
     connect(context, id,
         isFileTransfer: isFileTransfer,
         isViewCamera: isViewCamera,
@@ -429,7 +469,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                               counterText: '',
                               hintText: _idInputFocused.value
                                   ? null
-                                  : translate('Enter Remote ID'),
+                                  : '${translate('Enter Remote ID')} / Alias',
                               contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 15, vertical: 13)),
                           controller: fieldTextEditingController,

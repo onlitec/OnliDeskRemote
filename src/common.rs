@@ -55,6 +55,39 @@ pub type NotifyMessageBox = fn(String, String, String, String) -> dyn Future<Out
 // the executable name of the portable version
 pub const PORTABLE_APPNAME_RUNTIME_ENV_KEY: &str = "ONLIDESK_APPNAME";
 
+// Compile-time configurable defaults for the OnliDesk infrastructure.
+// Can be overridden at build time via env vars or at runtime via OnliDesk2.toml / UI.
+pub const DEFAULT_ONLIDESK_RENDEZVOUS_SERVER: &str =
+    match option_env!("ONLIDESK_RENDEZVOUS_SERVER") {
+        Some(v) => v,
+        None => "id.remote.onlitec.com.br",
+    };
+
+pub const DEFAULT_ONLIDESK_API_SERVER: &str = match option_env!("ONLIDESK_API_SERVER") {
+    Some(v) => v,
+    None => "https://remote.onlitec.com.br",
+};
+
+pub const DEFAULT_ONLIDESK_PUB_KEY: &str = match option_env!("ONLIDESK_PUB_KEY") {
+    Some(v) => v,
+    None => "NF4T3qG1YY+Z9bHLEdPyTVreq8MZJnCiiWdeWWwrTYs=",
+};
+
+pub fn init_onlidesk_defaults() {
+    {
+        let mut app_name = config::APP_NAME.write().unwrap();
+        if app_name.eq_ignore_ascii_case("RustDesk") || app_name.is_empty() {
+            *app_name = "OnliDesk".to_owned();
+        }
+    }
+    {
+        let mut prod = config::PROD_RENDEZVOUS_SERVER.write().unwrap();
+        if prod.is_empty() && !DEFAULT_ONLIDESK_RENDEZVOUS_SERVER.is_empty() {
+            *prod = DEFAULT_ONLIDESK_RENDEZVOUS_SERVER.to_owned();
+        }
+    }
+}
+
 pub const PLATFORM_WINDOWS: &str = "Windows";
 pub const PLATFORM_LINUX: &str = "Linux";
 pub const PLATFORM_MACOS: &str = "Mac OS";
@@ -1073,7 +1106,7 @@ fn get_api_server_(api: String, _custom: String) -> String {
     if !api.is_empty() {
         return api.to_owned();
     }
-    "".to_owned()
+    DEFAULT_ONLIDESK_API_SERVER.to_owned()
 }
 
 #[inline]
@@ -1811,7 +1844,7 @@ pub async fn get_key(sync: bool) -> String {
         options.remove("key").unwrap_or_default()
     };
     if key.is_empty() {
-        key = config::RS_PUB_KEY.to_owned();
+        key = DEFAULT_ONLIDESK_PUB_KEY.to_owned();
     }
     key
 }
@@ -2074,6 +2107,7 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 }
 
 pub fn load_custom_client() {
+    init_onlidesk_defaults();
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
@@ -2172,6 +2206,7 @@ pub fn get_dst_align_rgba() -> usize {
 }
 
 pub fn read_custom_client(config: &str) {
+    init_onlidesk_defaults();
     let Ok(data) = decode64(config) else {
         log::error!("Failed to decode custom client config");
         return;
